@@ -1,0 +1,65 @@
+name: Build ScaleUP Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build-exe:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install & build Next.js (standalone)
+        env:
+          DATABASE_URL: "file:./db/build-placeholder.db"
+        run: |
+          npm install --no-audit --no-fund
+          npx prisma generate
+          npm run build
+
+      - name: Assemble server untuk Electron
+        run: |
+          mkdir -p electron-app/server
+          cp -r .next/standalone/. electron-app/server/
+
+          # Ganti symlink alias Prisma dengan stub asli (symlink tidak terbawa di paket)
+          for link in electron-app/server/.next/node_modules/@prisma/client-*; do
+            [ -e "$link" ] || continue
+            if [ -L "$link" ]; then
+              rm "$link"
+              mkdir -p "$link"
+              printf "module.exports = {\n  ...require('.prisma/client/default'),\n}\n" > "$link/default.js"
+              cp electron-app/server/node_modules/@prisma/client/package.json "$link/package.json"
+            fi
+          done
+
+          # Buang binary platform selain Windows (tidak dipakai di exe)
+          rm -rf electron-app/server/node_modules/@img/sharp-linuxmusl-x64 \
+                 electron-app/server/node_modules/@img/sharp-libvips-linuxmusl-x64 \
+                 electron-app/server/node_modules/@img/sharp-linux-x64 \
+                 electron-app/server/node_modules/@img/sharp-libvips-linux-x64 \
+                 electron-app/server/node_modules/@prisma/engines
+          find electron-app/server -name "*.so.node" -delete 2>/dev/null || true
+
+      - name: Build installer & portable EXE
+        working-directory: electron-app
+        run: |
+          npm install --no-audit --no-fund
+          npx electron-builder --win --publish never
+
+      - name: Upload hasil EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: ScaleUP-Windows-EXE
+          path: electron-app/dist/*.exe
+          if-no-files-found: error

@@ -1,0 +1,210 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// Bahan baku (raw material)
+model Ingredient {
+  id          String   @id @default(cuid())
+  name        String
+  unit        String   // gram, ml, pcs, kg
+  stock       Float    @default(0)
+  minStock    Float    @default(0)
+  costPerUnit Float    // harga per satuan unit (rupiah)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  recipeItems    RecipeItem[]
+  stockMovements StockMovement[]
+  purchaseItems  PurchaseItem[]
+}
+
+// Produk jadi
+model Product {
+  id           String   @id @default(cuid())
+  name         String
+  category     String   @default("Umum") // Minuman, Makanan, Lainnya
+  emoji        String   @default("📦")
+  sellingPrice Float    @default(0)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  recipeItems RecipeItem[]
+  saleItems   SaleItem[]
+}
+
+// Resep / Bill of Materials: komposisi bahan baku per 1 porsi produk
+model RecipeItem {
+  id           String @id @default(cuid())
+  productId    String
+  ingredientId String
+  quantity     Float // jumlah bahan per 1 porsi (dalam satuan bahan)
+
+  product    Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, ingredientId])
+}
+
+// Transaksi penjualan
+model Sale {
+  id              String   @id @default(cuid())
+  invoiceNo       String   @unique
+  total           Float // total nominal yang dibayar pelanggan (termasuk pajak & service)
+  profit          Float // total profit (margin) = pendapatan neto - HPP
+  cost            Float // total HPP
+  paymentMethod   String   @default("cash") // cash, qris, transfer
+  channel         String   @default("kasir") // kasir, marketplace
+  customerName    String?
+  discount        Float    @default(0) // diskon manual (nominal)
+  voucherCode     String?
+  voucherDiscount Float    @default(0) // potongan voucher (nominal)
+  redeemedPoints  Int      @default(0) // poin yang ditukarkan
+  tax             Float    @default(0) // pajak (nominal)
+  serviceCharge   Float    @default(0) // biaya layanan (nominal)
+  customerId      String?
+  tableId         String?
+  tableName       String?
+  userName        String? // nama kasir yang melayani
+  createdAt       DateTime @default(now())
+
+  items    SaleItem[]
+  customer Customer?  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  table    CafeTable? @relation(fields: [tableId], references: [id], onDelete: SetNull)
+}
+
+model SaleItem {
+  id          String @id @default(cuid())
+  saleId      String
+  productId   String
+  productName String
+  qty         Float
+  price       Float // harga jual per item saat transaksi
+  cost        Float // HPP per item saat transaksi
+
+  sale    Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+}
+
+// Cashflow: pencatatan uang masuk & keluar (non-penjualan POS + opsi manual)
+model Cashflow {
+  id       String   @id @default(cuid())
+  type     String // income | expense
+  category String // Sewa, Gaji, Listrik, Bahan Baku, Modal, Penjualan Lain, dll
+  amount   Float
+  note     String?
+  date     DateTime @default(now())
+  createdAt DateTime @default(now())
+}
+
+// Riwayat pergerakan stok bahan baku
+model StockMovement {
+  id           String   @id @default(cuid())
+  ingredientId String
+  type         String // in | out | adjust
+  quantity     Float // selalu positif, tergantung type
+  note         String?
+  createdAt    DateTime @default(now())
+
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+}
+
+// ====== AKUN & PERAN ======
+model User {
+  id           String   @id @default(cuid())
+  username     String   @unique
+  passwordHash String
+  name         String
+  role         String   @default("kasir") // owner | kasir
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+// ====== PENGATURAN GLOBAL ======
+model Settings {
+  id             String   @id @default("default")
+  taxPercent     Float    @default(0) // PPN persen, contoh 11
+  servicePercent Float    @default(0) // biaya layanan persen, contoh 5
+  updatedAt      DateTime @updatedAt
+}
+
+// ====== PELANGGAN & LOYALITAS ======
+model Customer {
+  id        String   @id @default(cuid())
+  name      String
+  phone     String   @unique
+  points    Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sales Sale[]
+}
+
+// ====== MEJA (DINE-IN) ======
+model CafeTable {
+  id        String   @id @default(cuid())
+  name      String // "Meja 1"
+  seats     Int      @default(4)
+  status    String   @default("kosong") // kosong | terisi
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sales Sale[]
+}
+
+// ====== SUPPLIER & PEMBELIAN BAHAN ======
+model Supplier {
+  id        String   @id @default(cuid())
+  name      String
+  phone     String?
+  note      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  purchases Purchase[]
+}
+
+model Purchase {
+  id           String   @id @default(cuid())
+  supplierId   String?
+  supplierName String // snapshot nama supplier
+  total        Float
+  note         String?
+  createdAt    DateTime @default(now())
+
+  supplier Supplier?       @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  items    PurchaseItem[]
+}
+
+model PurchaseItem {
+  id             String @id @default(cuid())
+  purchaseId     String
+  ingredientId   String
+  ingredientName String // snapshot
+  qty            Float
+  unitCost       Float
+
+  purchase   Purchase   @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id])
+}
+
+// ====== VOUCHER / PROMO ======
+model Voucher {
+  id         String    @id @default(cuid())
+  code       String    @unique
+  type       String // percent | fixed
+  value      Float // percent: 10 = 10%, fixed: nominal rupiah
+  minSpend   Float     @default(0)
+  isActive   Boolean   @default(true)
+  expiresAt  DateTime?
+  usageCount Int       @default(0)
+  createdAt  DateTime  @default(now())
+}
+
+// ====== PENYESUAIAN MODEL SALE ======
+// (di bawah ini lanjutan model Sale yang sudah ada)

@@ -1,0 +1,43 @@
+{
+  "name": "scaleup-desktop",
+  "version": "1.0.0",
+  "description": "ScaleUP — Aplikasi bisnis UMKM (versi desktop Windows)",
+  "main": "main.cjs",
+  "private": true,
+  "author": "ScaleUP",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.7"
+  },
+  "build": {
+    "appId": "id.scaleup.desktop",
+    "productName": "ScaleUP",
+    "asar": true,
+    "files": ["main.cjs", "package.json"],
+    "extraResources": [
+      { "from": "server", "to": "server" },
+      { "from": "db/app-template.db", "to": "db/app-template.db" }
+    ],
+    "win": {
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "ScaleUP"
+    },
+    "portable": {
+      "artifactName": "ScaleUP-Portable-${version}.exe"
+    }
+  }
+}
